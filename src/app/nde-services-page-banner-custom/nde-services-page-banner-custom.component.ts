@@ -11,9 +11,10 @@ export class NdeServicesPageBannerCustomComponent {
     ngOnInit(): void {
         let showServicesBanner = true
 
-        const isServicePageByUrl = window.location.pathname === '/nde/openurl';
-        if (!isServicePageByUrl) {
-            // items with this url are loaded from unvetted data and might be complete rubbish
+        const isServicePageByUrl = window.location.pathname === '/nde/openurl'; // items with this url are loaded from unvetted data and might be complete rubbish
+        if (isServicePageByUrl) {
+            this.removeRecordType(); // this is removed generally for all pages with this url
+        } else {
             showServicesBanner = false;
         }
 
@@ -47,6 +48,12 @@ export class NdeServicesPageBannerCustomComponent {
                 }
             }, 100);
         }
+    }
+
+    private removeRecordType = () => {
+        // remove the record type from display when it is a services page
+        const ndeRecordType = document.querySelector('nde-record-type');
+        !!ndeRecordType && ndeRecordType.remove();
     }
 
     private addServicesPageWarningBanner = () => {
