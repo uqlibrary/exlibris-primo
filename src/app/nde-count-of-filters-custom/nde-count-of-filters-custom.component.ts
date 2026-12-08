@@ -21,42 +21,37 @@ interface SearchResponse {
 export class NdeCountOfFiltersCustomComponent {
     private elementRef = inject(ElementRef);
     private elementRoot: HTMLElement | null = null;
+    private countHtml: string = '<span class="filter-results-count ng-star-inserted">(RECORD_COUNT)</span>';
 
     ngOnInit(): void {
-        console.log('### NdeCountOfFiltersCustomComponent start');
         this.elementRoot = findHostRecord(this.elementRef, 'nde-search-filters-side-nav');
-        const standardHtml = '<span class="filter-results-count ng-star-inserted">(RECORD_COUNT)</span>';
 
         // get all entries that are missing the count display and include the amount in the aria label
+        // it does appear that there are no longer any entries with aria label with the count (that don't already display them) :(
         const lines = this.elementRoot?.querySelectorAll('nde-filters-value label.mdc-label:has(button.facet-name):not(:has(button.facet-name + span.filter-results-count))');
         lines?.forEach(line => {
             const button = line?.querySelector('button');
             const label = button?.getAttribute('aria-label');
             if (label?.endsWith('search results')) {
-                // similar, but not identical code below in addCountsOnShowOnly
+                // similar, but not identical code below in addCountsFromApi
                 const recordCount = label
-                    ?.replace(/[^\d,]/g, '') // remove non numeric values
+                    ?.replace(/[^\d,]/g, '') // remove non-numeric values
                     ?.trim() || '';
-                const newHtml = standardHtml.replace('RECORD_COUNT', this.numberWithCommas(recordCount));
+                const newHtml = this.countHtml.replace('RECORD_COUNT', this.numberWithCommas(recordCount));
 
                 const htmlTemplate = document.createElement('template');
                 htmlTemplate.innerHTML = newHtml;
                 !!htmlTemplate && button?.after(htmlTemplate.content.cloneNode(true));
                 // we could do all this in the primo search api code below, but it is very slow and this is fast, so get the same data quicker where possible
             }
-         })
+        })
 
-        this.addCountsOnShowOnly();
+        this.addCountsFromApi();
     }
 
     async fetchAPI(urlParamString: string, headers: object = {}): Promise<any> {
         console.log('### NdeCountOfFiltersCustomComponent fetching');
         /* istanbul ignore next */
-        const options = {
-            'Content-Type': 'application/json',
-            ...headers,
-        };
-
         let apiLibraryPrefix = 'https://api.library.uq.edu.au/$ENV$/alma/search';
         const apiLibraryPrefixProduction = apiLibraryPrefix.replace('$ENV$', 'v1');
         const apiLibraryPrefixStaging = apiLibraryPrefix.replace('$ENV$', 'staging');
@@ -98,7 +93,10 @@ export class NdeCountOfFiltersCustomComponent {
         let response;
         try {
             response = await fetch(finalUrl, {
-                headers: options,
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...headers,
+                },
             });
         } catch (e) {
             console.log('[NCFC03]', 'fail: ', finalUrl, e);
@@ -116,43 +114,43 @@ export class NdeCountOfFiltersCustomComponent {
     /*
      * in the filter sidebar, there are various groups that show counts for each filter type
      * this is a useful indicator to users of what size data that filter would return
-     * on one of them the "Show only" doesnt provide the count - but the Primo Search api provides, so here we call it
+     * on some of them ("Show only", "New records") the count is not provided - but the Primo Search api provides, so here we call it
      * refs:
      * API key management: https://developers.exlibrisgroup.com/manage/keys/
-     * swagger doc: https://developers.exlibrisgroup.com/console/?url=/wp-content/uploads/primo/openapi/primoSearch.json
+     * swagger doc: https://developers.exlibrisgroup.com/console/?url=/wp-content/uploads/primo/openapi/primoSearch.json (needs to be logged in)
      * console: https://developers.exlibrisgroup.com/console/?url=/wp-content/uploads/primo/openapi/primoSearch.json#//get%2Fprimo%2Fv1%2Fsearch
      * api doc: https://developers.exlibrisgroup.com/alma/apis/
      * general: https://developers.exlibrisgroup.com/primo/apis/
      * api response sample json: https://developers.exlibrisgroup.com/wp-content/uploads/primo/openapi/primoSearch.json
      */
-    async addCountsOnShowOnly() {
-        const showOnlySectionId = 'tlevel'; // the label that matches the "Show only" page section we want to add Counts to
-
-        const html = '<span class="filter-results-count ng-star-inserted">(RECORD_COUNT)</span>';
-
+    async addCountsFromApi() {
+        const sidebarGroupIds = ['tlevel', 'newrecords']; // the sidebar groups that need counts updated
         const params = this.getApiParams();
         await this.fetchAPI(params, {})
             .then((response: SearchResponse) => {
-                console.log('### NdeCountOfFiltersCustomComponent got it!');
-                // similar, but not identical code above in ngOnInit
-                response?.facets?.find(f => f.name === showOnlySectionId)?.values?.forEach(record => {
-                    const label = record?.value;
-                    const recordCount = record?.count
-                        ?.toString()
-                        ?.replace(/[^\d,]/g, '') // remove non-numeric values
-                        ?.trim() || '';
+                sidebarGroupIds.forEach(sectionId => {
+                    response?.facets?.find((f: { name: string; }) => f.name === sectionId)?.values?.forEach((record: {
+                        value: any;
+                        count: { toString: () => string; };
+                    }) => {
+                        const label = record?.value;
+                        // similar, but not identical code above in ngOnInit
+                        const recordCount = record?.count
+                            ?.toString()
+                            ?.replace(/[^\d,]/g, '') // remove non-numeric values, generally commas
+                            ?.trim() || '';
 
-                    if (!!label && !!recordCount) {
-                        const newHtml = html.replace('RECORD_COUNT', this.numberWithCommas(recordCount));
+                        if (!!label && !!recordCount) {
+                            const newHtml = this.countHtml.replace('RECORD_COUNT', this.numberWithCommas(recordCount));
 
-                        // find the page element to insert the count into
-                        const button = document.querySelector(`nde-search-filters-side-nav [data-qa="tlevel.${label}"]`)
-
-                        const htmlTemplate = document.createElement('template');
-                        htmlTemplate.innerHTML = newHtml;
-                        !!htmlTemplate && button?.after(htmlTemplate.content.cloneNode(true));
-                    }
-                });
+                            // find the page element to insert the count into
+                            const button = document.querySelector(`nde-search-filters-side-nav [data-qa="${sectionId}.${label}"]`)
+                            const htmlTemplate = document.createElement('template');
+                            htmlTemplate.innerHTML = newHtml;
+                            !!htmlTemplate && button?.after(htmlTemplate.content.cloneNode(true));
+                        }
+                    });
+                })
             })
             .catch((error) => {
                 console.log('[NCFC01] error loading primo search api ', error);
