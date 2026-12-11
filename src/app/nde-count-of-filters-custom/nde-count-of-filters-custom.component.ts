@@ -21,20 +21,24 @@ interface SearchResponse {
 export class NdeCountOfFiltersCustomComponent {
     private elementRef = inject(ElementRef);
     private elementRoot: HTMLElement | null = null;
-    private countHtml: string = '<span class="filter-results-count ng-star-inserted">(RECORD_COUNT)</span>';
+    private filterResultsCountClassname = 'filter-results-count';
+    private countHtml: string = `<span class="${this.filterResultsCountClassname} ng-star-inserted">(RECORD_COUNT)</span>`;
 
     ngOnInit(): void {
         this.elementRoot = findHostRecord(this.elementRef, 'nde-search-filters-side-nav');
 
         // get all entries that are missing the count display and include the amount in the aria label
         // it does appear that there are no longer any entries with aria label with the count (that don't already display them) :(
-        const lines = this.elementRoot?.querySelectorAll('nde-filters-value label.mdc-label:has(button.facet-name):not(:has(button.facet-name + span.filter-results-count))');
+        const lines = this.elementRoot?.querySelectorAll(`nde-filters-value label.mdc-label:has(button.facet-name):not(:has(button.facet-name + span.${this.filterResultsCountClassname}))`);
         lines?.forEach(line => {
             const button = line?.querySelector('button');
+            const existingCountElement = button?.querySelector(`.${this.filterResultsCountClassname}`);
+            if (!!existingCountElement) {
+                return;
+            }
             const label = button?.getAttribute('aria-label');
             if (label?.endsWith('search results')) {
-                // similar, but not identical code below in addCountsFromApi
-                const recordCount = label
+                const recordCount = label // similar, but not identical code below in addCountsFromApi
                     ?.replace(/[^\d,]/g, '') // remove non-numeric values
                     ?.trim() || '';
                 const newHtml = this.countHtml.replace('RECORD_COUNT', this.numberWithCommas(recordCount));
@@ -126,7 +130,7 @@ export class NdeCountOfFiltersCustomComponent {
     async addCountsFromApi() {
         const sidebarGroupIds = ['tlevel', 'newrecords']; // the sidebar groups that need counts updated
         const params = this.getApiParams();
-        await this.fetchAPI(params, {})
+        await this.fetchAPI(params, {}) // the api only returns sidebar items we want to update, not all the sidebar items
             .then((response: SearchResponse) => {
                 sidebarGroupIds.forEach(sectionId => {
                     response?.facets?.find((f: { name: string; }) => f.name === sectionId)?.values?.forEach((record: {
@@ -134,17 +138,24 @@ export class NdeCountOfFiltersCustomComponent {
                         count: { toString: () => string; };
                     }) => {
                         const label = record?.value;
-                        // similar, but not identical code above in ngOnInit
-                        const recordCount = record?.count
+                        if (!label) {
+                            return;
+                        }
+                        const button = document.querySelector(`nde-search-filters-side-nav [data-qa="${sectionId}.${label}"]`)
+                        const existingCountElement = button?.querySelector(`.${this.filterResultsCountClassname}`);
+                        if (!!existingCountElement) {
+                            // the count must exist from a previous search - clear it
+                            existingCountElement.remove();
+                        }
+                        const recordCount = record?.count // similar, but not identical code above in ngOnInit
                             ?.toString()
                             ?.replace(/[^\d,]/g, '') // remove non-numeric values, generally commas
                             ?.trim() || '';
 
-                        if (!!label && !!recordCount) {
+                        if (!!recordCount) {
                             const newHtml = this.countHtml.replace('RECORD_COUNT', this.numberWithCommas(recordCount));
 
                             // find the page element to insert the count into
-                            const button = document.querySelector(`nde-search-filters-side-nav [data-qa="${sectionId}.${label}"]`)
                             const htmlTemplate = document.createElement('template');
                             htmlTemplate.innerHTML = newHtml;
                             !!htmlTemplate && button?.after(htmlTemplate.content.cloneNode(true));
